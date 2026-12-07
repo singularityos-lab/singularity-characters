@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Characters {
@@ -83,7 +83,7 @@ namespace Singularity.Apps.Characters {
             selection = new SingleSelection (store);
             selection.autoselect = false;
             selection.can_unselect = true;
-            selection.selected = Gtk.INVALID_LIST_POSITION;
+            selection.selected = Sit.INVALID_LIST_POSITION;
             selection.notify["selected"].connect (on_selected);
             var factory = new SignalListItemFactory ();
             factory.setup.connect ((obj) => {
@@ -143,15 +143,15 @@ namespace Singularity.Apps.Characters {
             pane.set_panel (build_panel ());
             pane.attach_back_bubble (this);
             pane.panel_closed.connect (() => {
-                if (selection.selected != Gtk.INVALID_LIST_POSITION) selection.selected = Gtk.INVALID_LIST_POSITION;
+                if (selection.selected != Sit.INVALID_LIST_POSITION) selection.selected = Sit.INVALID_LIST_POSITION;
             });
 
             set_content (content);
 
             var keys = new EventControllerKey ();
             keys.key_pressed.connect ((keyval, code, state) => {
-                if (keyval == Gdk.Key.Escape && selection.selected != Gtk.INVALID_LIST_POSITION) {
-                    selection.selected = Gtk.INVALID_LIST_POSITION;
+                if (keyval == Gdk.Key.Escape && selection.selected != Sit.INVALID_LIST_POSITION) {
+                    selection.selected = Sit.INVALID_LIST_POSITION;
                     return true;
                 }
                 if ((state & Gdk.ModifierType.CONTROL_MASK) != 0 && (keyval == Gdk.Key.c || keyval == Gdk.Key.C) && shown != null && !(get_focus () is Editable)) {
@@ -335,7 +335,7 @@ namespace Singularity.Apps.Characters {
                     if (query.strip () == "") subtitle.label = ngettext ("%d character", "%d characters", items.size).printf (items.size);
                 }
             }
-            selection.selected = Gtk.INVALID_LIST_POSITION;
+            selection.selected = Sit.INVALID_LIST_POSITION;
             store.remove_all ();
             var array = new Object[items.size];
             for (int i = 0; i < items.size; i++) array[i] = items[i];
@@ -439,7 +439,7 @@ namespace Singularity.Apps.Characters {
             var share_button = new Button.with_label (_("Share…"));
             share_button.add_css_class ("flat");
             share_button.clicked.connect (() => {
-                if (shown != null) Singularity.Share.text ((Gtk.Window) get_root (), shown.text, _("Character"));
+                if (shown != null) Singularity.Share.text ((Sit.Window) get_root (), shown.text, _("Character"));
             });
             panel.append (share_button);
             outer.append (panel);
@@ -494,7 +494,7 @@ namespace Singularity.Apps.Characters {
             if (current == "recent" && query == "") {
                 uint pos = selection.selected;
                 refresh ();
-                if (pos != Gtk.INVALID_LIST_POSITION) selection.selected = 0;
+                if (pos != Sit.INVALID_LIST_POSITION) selection.selected = 0;
             }
         }
 

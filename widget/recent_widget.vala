@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using GLib;
 using Singularity;
 
@@ -21,16 +21,16 @@ namespace SingularityCharactersWidget {
             }
         }
         private WidgetSize[] _sizes;
-        public Gtk.Widget create_instance(string instance_id, WidgetSize size, Variant? config) {
+        public Sit.Widget create_instance(string instance_id, WidgetSize size, Variant? config) {
             return new RecentInstance(size);
         }
     }
 
-    public class RecentInstance : Gtk.Box {
+    public class RecentInstance : Sit.Box {
         private GLib.Settings? settings = null;
-        private Gtk.Grid grid;
-        private Gtk.Label header;
-        private Gtk.Label empty_lbl;
+        private Sit.Grid grid;
+        private Sit.Label header;
+        private Sit.Label empty_lbl;
         private int columns;
         private int rows;
         private uint reset_id = 0;
@@ -43,14 +43,14 @@ namespace SingularityCharactersWidget {
             columns = size.w * 3;
             rows = size.h;
 
-            header = new Gtk.Label(_("Recent Characters"));
+            header = new Sit.Label(_("Recent Characters"));
             header.add_css_class("caption-heading");
             header.opacity = 0.7;
             header.halign = Align.START;
             header.margin_start = 14; header.margin_top = 10;
             append(header);
 
-            grid = new Gtk.Grid();
+            grid = new Sit.Grid();
             grid.column_homogeneous = true;
             grid.row_homogeneous = true;
             grid.column_spacing = 6;
@@ -60,7 +60,7 @@ namespace SingularityCharactersWidget {
             grid.hexpand = true; grid.vexpand = true;
             append(grid);
 
-            empty_lbl = new Gtk.Label(_("Characters you copy appear here"));
+            empty_lbl = new Sit.Label(_("Characters you copy appear here"));
             empty_lbl.add_css_class("dim-label");
             empty_lbl.wrap = true;
             empty_lbl.justify = Justification.CENTER;
@@ -87,7 +87,7 @@ namespace SingularityCharactersWidget {
                 grid.attach(make_button(recent[i]), i % columns, i / columns);
             }
             for (int i = count; i < columns; i++) {
-                var spacer = new Gtk.Box(Orientation.HORIZONTAL, 0);
+                var spacer = new Sit.Box(Orientation.HORIZONTAL, 0);
                 grid.attach(spacer, i, 0);
             }
             grid.visible = count > 0;
@@ -95,10 +95,10 @@ namespace SingularityCharactersWidget {
         }
 
         private Widget make_button(string text) {
-            var button = new Gtk.Button();
+            var button = new Sit.Button();
             button.add_css_class("flat");
             button.add_css_class("overview-widget-tile");
-            var label = new Gtk.Label(text);
+            var label = new Sit.Label(text);
             label.add_css_class("title-2");
             button.child = label;
             button.tooltip_text = _("Copy %s").printf(text);

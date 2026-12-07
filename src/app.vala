@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Characters {
 
@@ -162,15 +162,15 @@ namespace Singularity.Apps.Characters {
             for (int i = moved.length - 1; i >= 0; i--) add_recent (moved[i]);
         }
 
-        public string window_kind (Gtk.Window w) {
+        public string window_kind (Sit.Window w) {
             return (w is CharactersWindow) ? "characters" : "";
         }
 
-        public Variant save_window (Gtk.Window w) {
+        public Variant save_window (Sit.Window w) {
             return ((CharactersWindow) w).save_migration ();
         }
 
-        public async Gtk.Window? rebuild_window (string kind, Variant data) throws Error {
+        public async Sit.Window? rebuild_window (string kind, Variant data) throws Error {
             if (kind != "characters") return null;
             var window = new CharactersWindow (this);
             window.restore_migration (data);
