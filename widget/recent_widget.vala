@@ -60,7 +60,7 @@ namespace SingularityCharactersWidget {
             grid.hexpand = true; grid.vexpand = true;
             append(grid);
 
-            empty_lbl = new Sit.Label(_("Characters you copy appear here"));
+            empty_lbl = new Sit.Label(_("No recent characters"));
             empty_lbl.add_css_class("dim-label");
             empty_lbl.wrap = true;
             empty_lbl.justify = Justification.CENTER;

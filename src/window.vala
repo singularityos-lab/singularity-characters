@@ -321,7 +321,7 @@ namespace Singularity.Apps.Characters {
                     if (item != null) items.add (item);
                 }
                 title.label = label_for (current);
-                subtitle.label = items.size == 0 ? _("Characters you copy appear here") : ngettext ("%d character", "%d characters", items.size).printf (items.size);
+                subtitle.label = items.size == 0 ? _("No recent characters") : ngettext ("%d character", "%d characters", items.size).printf (items.size);
             } else {
                 items = db.category (current);
                 title.label = label_for (current);
@@ -352,7 +352,7 @@ namespace Singularity.Apps.Characters {
             wp.is_section = true;
             wp.app_icon_name = "document-open-recent";
             wp.title = _("Nothing Used Yet");
-            wp.subtitle = _("Characters you copy show up here. Double-click a character or press Enter to copy it.");
+            wp.subtitle = _("Double-click a character or press Enter to copy it.");
             wp.add_action ("dev.sinty.characters", _("Browse Emoji"), _("Smileys, people, animals, food and more"), () => show_category ("smileys"));
             wp.add_action ("font-x-generic", _("Browse Symbols"), _("Punctuation, arrows, math and currency signs"), () => show_category ("punctuation"));
             wp.add_action ("system-search", _("Search Characters"), _("Find a character by name or by a code such as U+263A"), () => search.grab_focus_entry ());
