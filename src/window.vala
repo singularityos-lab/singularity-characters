@@ -150,15 +150,15 @@ namespace Singularity.Apps.Characters {
 
             var keys = new EventControllerKey ();
             keys.key_pressed.connect ((keyval, code, state) => {
-                if (keyval == Gdk.Key.Escape && selection.selected != Sit.INVALID_LIST_POSITION) {
+                if (keyval == Sit.Key.Escape && selection.selected != Sit.INVALID_LIST_POSITION) {
                     selection.selected = Sit.INVALID_LIST_POSITION;
                     return true;
                 }
-                if ((state & Gdk.ModifierType.CONTROL_MASK) != 0 && (keyval == Gdk.Key.c || keyval == Gdk.Key.C) && shown != null && !(get_focus () is Editable)) {
+                if ((state & Sit.ModifierType.CONTROL_MASK) != 0 && (keyval == Sit.Key.c || keyval == Sit.Key.C) && shown != null && !(get_focus () is Editable)) {
                     copy (shown);
                     return true;
                 }
-                if ((state & Gdk.ModifierType.CONTROL_MASK) != 0 && (keyval == Gdk.Key.f || keyval == Gdk.Key.F)) {
+                if ((state & Sit.ModifierType.CONTROL_MASK) != 0 && (keyval == Sit.Key.f || keyval == Sit.Key.F)) {
                     search.grab_focus_entry ();
                     return true;
                 }
