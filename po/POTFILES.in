@@ -1,3 +1,4 @@
 singularity-characters/src/app.fn
 singularity-characters/src/search.fn
 singularity-characters/src/window.fn
+widget/src/recentwidget.fn

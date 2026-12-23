@@ -1,0 +1,184 @@
+package characterswidget
+
+import sinty
+import sinty.collections as col
+import sinty.i18n as i18n
+import sit
+import sit.gio as gio
+import std.text
+import texts
+
+fn tr(message String) String { i18n.TrIn("singularity-characters", message) }
+
+/// Creates the provider of the recent characters widget.
+fn NewRecentProvider() sinty.OverviewWidgetProvider {
+    var sizes = col.NewVec<sinty.WidgetSize>()
+    sizes.Push(sinty.NewWidgetSize(2, 1))
+    sizes.Push(sinty.NewWidgetSize(2, 2))
+    sizes.Push(sinty.NewWidgetSize(4, 1))
+    sinty.NewOverviewWidgetProvider("characters.recent", "dev.sinty.characters", tr("Recent Characters"), "dev.sinty.characters", sizes,
+        fn(instance String, size sinty.WidgetSize, $config Option<sinty.Variant>) sit.WidgetRef {
+            discard instance
+            discard config
+            newRecentInstance(size)
+        },
+        fn(instance String) void { discard instance },
+        fn(instance String) bool {
+            discard instance
+            false
+        })
+}
+
+/// The widgets of one card and how many characters fit in it.
+struct recentCard {
+    box sit.Box
+    header sit.Label
+    grid sit.Grid
+    empty sit.Label
+    columns i32
+    rows i32
+
+    fn handle(self) recentCard {
+        recentCard { box = self.box header = self.header grid = self.grid empty = self.empty columns = self.columns rows = self.rows }
+    }
+
+    /// Shows the characters copied last, newest first.
+    fn refresh(self) void {
+        while true {
+            const child = self.grid.GetFirstChild() else { break }
+            self.grid.Remove(child)
+        }
+        const recent = recentCharacters()
+        const room = self.columns * self.rows
+        const count = if recent.Len() < room { recent.Len() } else { room }
+        var index = 0
+        while index < count {
+            self.grid.Attach(self.button(recent.At(index)), index % self.columns, index / self.columns, 1, 1)
+            index += 1
+        }
+        while index < self.columns {
+            self.grid.Attach(sit.NewBox(.Horizontal, 0), index, 0, 1, 1)
+            index += 1
+        }
+        self.grid.SetVisible(count > 0)
+        self.empty.SetVisible(count == 0)
+    }
+
+    fn button(self, value String) sit.Button {
+        const button = sit.NewButton()
+        button.AddCssClass("flat")
+        button.AddCssClass("overview-widget-tile")
+        const label = sit.NewLabel(value)
+        label.AddCssClass("title-2")
+        button.SetChild(label)
+        button.SetTooltipText(i18n.Fill1(tr("Copy %s"), value))
+        const card = self.handle()
+        const picked = text.Copy(value)
+        discard button.OnClicked(fn() void capture(card, $picked) { card.copy(picked) })
+        button
+    }
+
+    /// Copies a character, tells it in the header for a moment and puts it first among the recent ones.
+    fn copy(self, value String) void {
+        self.box.GetClipboard().SetText(value)
+        self.header.SetText(i18n.Fill1(tr("Copied %s"), value))
+        const key = sinty.WidgetKey(self.box)
+        const running = takeReset(key)
+        if running != 0 { discard sit.RemoveSource(running) }
+        const header = self.header
+        const done = text.Copy(key)
+        const source = sit.AddTimeout(sit.PriorityDefault(), 1500, fn() bool capture(header, $done) {
+            discard takeReset(done)
+            header.SetText(tr("Recent Characters"))
+            false
+        })
+        resets.Edit(fn(&all col.Map<headerReset>) void capture(key, source) { all.Set(key, headerReset { source = source }) })
+        const settings = recentSettings() else { return }
+        const known = settings.GetStrv("recent")
+        var list = texts.NewList()
+        list.Append(text.Copy(value))
+        var index = 0
+        while index < known.Len() && list.Len() < 60 {
+            if known.At(index) != value { list.Append(known.At(index)) }
+            index += 1
+        }
+        discard settings.SetStrv("recent", list)
+    }
+}
+
+struct headerReset {
+    source u32
+}
+
+@threadlocal
+var resets col.Map<headerReset> = col.NewMap<headerReset>()
+
+fn takeReset(key String) u32 {
+    const gone = resets.Edit(fn(&all col.Map<headerReset>) Option<headerReset> capture(key) { all.Remove(key) }) else { return 0 }
+    gone.source
+}
+
+fn recentSettings() Option<gio.Settings> { sinty.SafeSettings("dev.sinty.characters") }
+
+fn newRecentInstance(size sinty.WidgetSize) sit.WidgetRef {
+    const box = sit.NewBox(.Vertical, 6)
+    box.AddCssClass("overview-widget-card")
+    box.SetOverflow(.Hidden)
+    box.SetHexpand(true)
+    box.SetVexpand(true)
+
+    const header = sit.NewLabel(tr("Recent Characters"))
+    header.AddCssClass("caption-heading")
+    header.SetOpacity(0.7)
+    header.SetHalign(.Start)
+    header.SetMarginStart(14)
+    header.SetMarginTop(10)
+    box.Append(header)
+
+    const grid = sit.NewGrid()
+    grid.SetColumnHomogeneous(true)
+    grid.SetRowHomogeneous(true)
+    grid.SetColumnSpacing(6)
+    grid.SetRowSpacing(6)
+    grid.SetMarginStart(10)
+    grid.SetMarginEnd(10)
+    grid.SetMarginBottom(10)
+    grid.SetHexpand(true)
+    grid.SetVexpand(true)
+    box.Append(grid)
+
+    const empty = sit.NewLabel(tr("No recent characters"))
+    empty.AddCssClass("dim-label")
+    empty.SetWrap(true)
+    empty.SetJustify(.Center)
+    empty.SetHexpand(true)
+    empty.SetVexpand(true)
+    box.Append(empty)
+
+    const card = recentCard { box = box header = header grid = grid empty = empty columns = size.W * 3 rows = size.H }
+    match recentSettings() {
+        Some(settings): {
+            const watch = settings.OnChanged("recent", fn(key String) void capture(card) {
+                discard key
+                if card.box.IsAlive() { card.refresh() }
+            })
+            discard box.OnDestroy(fn() void capture(watch) {
+                const held = recentSettings() else { return }
+                held.Disconnect(watch)
+            })
+        }
+        None: {}
+    }
+    card.refresh()
+    const key = sinty.WidgetKey(box)
+    discard box.OnDestroy(fn() void capture($key) {
+        const source = takeReset(key)
+        if source != 0 { discard sit.RemoveSource(source) }
+    })
+    box.AsWidget()
+}
+
+fn recentCharacters() texts.List {
+    const settings = recentSettings() else { return texts.NewList() }
+    settings.GetStrv("recent")
+}
