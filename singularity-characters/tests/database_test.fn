@@ -1,15 +1,15 @@
 package main
 
+import sinty
 import sinty.collections as col
-import std.fs
-import std.io
 import std.text
 import texts
 
 fn code(value u64) String { texts.FromCode(value) }
 
 fn load() void {
-    const data = fs.ReadText(io.System, "../data/characters.tsv") else { panic("data/characters.tsv is missing") }
+    const data = sinty.ReadTextFile("../data/characters.tsv")
+    expect(data != "")
     DatabaseFromText(data)
 }
 
