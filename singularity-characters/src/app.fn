@@ -176,7 +176,7 @@ fn main(args [String]) i32 {
     var options = sinty.NewAppOptions("singularity-characters")
     options.Add("recent", "", Tr("Show the recently used characters"), "")
     match options.Settle(args) {
-        Some(status): return status
+        Some(status): { return status }
         None: {}
     }
     sinty.RunApp<CharactersApp>(appId(), "singularity-characters", Tr("Characters"), true, args, fn(host sinty.AppHost) CharactersApp {
