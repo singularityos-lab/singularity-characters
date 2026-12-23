@@ -1,0 +1,107 @@
+package main
+
+import sinty
+import sinty.collections as col
+import std.text
+import texts
+
+fn maxResults() i32 { 10 }
+
+fn searchId(item CharItem) String {
+    const codepoints = item.Codepoints()
+    var id = ""
+    codepoints.Each(fn(index i32, value u32) void capture(&id) {
+        if index > 0 { id = id + " " }
+        id = id + hexText(value, 0)
+    })
+    id
+}
+
+fn searchItem(id String) Option<CharItem> {
+    match DatabaseByCodepoints(id) {
+        Some(found): { return .Some(found) }
+        None: {}
+    }
+    if text.Contains(id, " ") return .None
+    DatabaseUnnamed(parseHex(id))
+}
+
+/// Answers one call of the desktop search.
+fn AnswerSearch(host sinty.AppHost, call sinty.SearchCall) void {
+    const method = text.Copy(call.Method)
+    if method == "GetInitialResultSet" || method == "GetSubsearchResultSet" {
+        sinty.ReplySearchResults(call, searchResults(texts.TrimSpace(texts.Join(call.Terms, " "))))
+        return
+    }
+    if method == "GetResultMetas" {
+        replyMetas(call)
+        return
+    }
+    if method == "LaunchSearch" {
+        ShowSearch(host, texts.Join(call.Terms, " "))
+        sinty.ReplySearchDone(call)
+        return
+    }
+    const item = searchItem(call.Id) else {
+        sinty.ReplySearchDone(call)
+        return
+    }
+    if method == "ActivateAction" && call.Action == "open" {
+        ShowCharacter(host, item)
+        sinty.ReplySearchDone(call)
+        return
+    }
+    AddRecent(item.Text())
+    sinty.ReplySearchCopy(call, item.Text(), false, 0)
+}
+
+fn searchResults(query String) texts.List {
+    var ids = texts.NewList()
+    if codeCount(query) < 3 return ids
+    const found = DatabaseSearch(query, maxResults())
+    found.Each(fn(index i32, item CharItem) void capture(&ids) {
+        discard index
+        ids.Append(searchId(item))
+    })
+    ids
+}
+
+fn codeCount(value String) i32 {
+    const size = text.ByteLen(value)
+    var count = 0
+    var at u64 = 0
+    while at < size {
+        const width = texts.RuneAt(value, at).Width
+        at += width
+        count += 1
+    }
+    count
+}
+
+fn replyMetas(call sinty.SearchCall) void {
+    var metas = sinty.NewSearchMetas()
+    var index = 0
+    while index < call.Ids.Len() {
+        const id = call.Ids.At(index)
+        index += 1
+        const item = searchItem(id) else { continue }
+        const shown = item.DisplayName()
+        var details = sinty.NewSearchMetaDetails()
+        details.PreviewText = item.Text()
+        var actions = sinty.NewSearchActions()
+        actions.Add("copy", Tr("Copy"), "edit-copy-symbolic")
+        actions.Add("open", Tr("Show in Characters"), "system-search-symbolic")
+        metas.AddDetailed(
+            sinty.SearchMeta {
+                Id = id
+                Name = if shown != "" { shown } else { item.Text() }
+                Description = item.CodeLabel()
+                Icon = ""
+                Score = 0.0
+            },
+            $details,
+            &actions
+        )
+    }
+    sinty.ReplySearchMetas(call, &metas)
+}

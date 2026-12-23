@@ -1,0 +1,419 @@
+package main
+
+import sinty
+import sinty.collections as col
+import sit.gio as gio
+import sit
+import std.text
+import texts
+
+struct charRecord {
+    category String
+    subgroup String
+    value String
+    codepoints col.Vec<u32>
+    name String
+    variants col.Vec<i32>
+}
+
+struct databaseState {
+    loaded bool
+    records col.Vec<charRecord>
+    all col.Vec<i32>
+    categories col.Map<col.Vec<i32>>
+    index col.Map<i32>
+}
+
+fn newDatabaseState(loaded bool) databaseState {
+    databaseState {
+        loaded = loaded
+        records = col.NewVec<charRecord>()
+        all = col.NewVec<i32>()
+        categories = col.NewMap<col.Vec<i32>>()
+        index = col.NewMap<i32>()
+    }
+}
+
+@threadlocal
+var database databaseState = newDatabaseState(false)
+
+/// One character, symbol or emoji of the database.
+struct CharItem {
+    at i32
+
+    fn field(self, which i32) String {
+        const at = self.at
+        database.With(fn(state databaseState) String capture(at, which) {
+            var found = ""
+            state.records.Visit(at, fn(record charRecord) void capture(which, &found) {
+                if which == 0 { found = text.Copy(record.category) }
+                if which == 1 { found = text.Copy(record.subgroup) }
+                if which == 2 { found = text.Copy(record.value) }
+                if which == 3 { found = text.Copy(record.name) }
+            })
+            found
+        })
+    }
+
+    fn Category(self) String { self.field(0) }
+
+    fn Subgroup(self) String { self.field(1) }
+
+    fn Text(self) String { self.field(2) }
+
+    fn Name(self) String { self.field(3) }
+
+    fn Codepoints(self) col.Vec<u32> {
+        const at = self.at
+        database.With(fn(state databaseState) col.Vec<u32> capture(at) {
+            var found = col.NewVec<u32>()
+            state.records.Visit(at, fn(record charRecord) void capture(&found) {
+                record.codepoints.Each(fn(index i32, value u32) void capture(&found) {
+                    discard index
+                    found.Push(value)
+                })
+            })
+            found
+        })
+    }
+
+    fn Variants(self) col.Vec<CharItem> {
+        const at = self.at
+        database.With(fn(state databaseState) col.Vec<CharItem> capture(at) {
+            var found = col.NewVec<CharItem>()
+            state.records.Visit(at, fn(record charRecord) void capture(&found) {
+                record.variants.Each(fn(index i32, value i32) void capture(&found) {
+                    discard index
+                    found.Push(CharItem { at = value })
+                })
+            })
+            found
+        })
+    }
+
+    fn Is(self, other CharItem) bool { self.at == other.at }
+
+    fn IsEmoji(self) bool {
+        const category = self.Category()
+        category == "smileys" || category == "people" || category == "nature" || category == "food" ||
+            category == "travel" || category == "activities" || category == "objects" || category == "symbols" ||
+            category == "flags" || category == "variant"
+    }
+
+    fn DisplayName(self) String {
+        const name = self.Name()
+        if name == "" return ""
+        const size = text.ByteLen(name)
+        const first = texts.RuneAt(name, 0).Width
+        gio.Utf8Strup(texts.Slice(name, 0, first)) + texts.Slice(name, first, size)
+    }
+
+    fn CodeLabel(self) String {
+        const codepoints = self.Codepoints()
+        var label = ""
+        codepoints.Each(fn(index i32, value u32) void capture(&label) {
+            discard index
+            if value == 65039 || value == 8205 return
+            if label != "" { label = label + " " }
+            label = label + "U+" + hexText(value, 4)
+        })
+        label
+    }
+
+    /// The other letter case of a single letter, when the database has it.
+    fn CasePair(self) Option<CharItem> {
+        const codepoints = self.Codepoints()
+        if codepoints.Len() != 1 return .None
+        var code u32 = 0
+        codepoints.Visit(0, fn(value u32) void capture(&code) { code = value })
+        var other = code
+        if gio.UnicharIslower(code) { other = gio.UnicharToupper(code) }
+        if gio.UnicharIsupper(code) { other = gio.UnicharTolower(code) }
+        if other == code return .None
+        DatabaseByText(texts.FromCode(u64.From(other)))
+    }
+}
+
+fn hexText(value u32, width u64) String {
+    const digits = gio.Utf8Strup(texts.FormatUnsigned(u64.From(value), 16))
+    var padded = digits
+    while text.ByteLen(padded) < width { padded = "0" + padded }
+    padded
+}
+
+fn parseHex(value String) u32 {
+    const parsed = texts.ParseUnsigned(value, 16, 32) else { return 0 }
+    const narrow = u32.From(parsed) else { return 0 }
+    narrow
+}
+
+fn emptyText() String { "" }
+
+fn ensureDatabase() void {
+    const loaded = database.With(fn(state databaseState) bool { state.loaded })
+    if loaded return
+    const path = sinty.FindData("singularity-characters/characters.tsv")
+    const data = gio.ReadTextFile(path, 16777216) else {
+        sit.Warning("characters", "Character data missing: " + path)
+        database.Edit(fn(&state databaseState) void { state.loaded = true })
+        return
+    }
+    DatabaseFromText(data)
+}
+
+/// Replaces the database with the records of a tab separated text.
+fn DatabaseFromText(data String) void {
+    var made = newDatabaseState(true)
+    var bases = texts.NewList()
+    var pending = col.NewVec<i32>()
+    const size = text.ByteLen(data)
+    var start u64 = 0
+    while start < size {
+        var end = start
+        while end < size && texts.ByteAt(data, end) != 10 { end += 1 }
+        const line = texts.Slice(data, start, end)
+        start = end + 1
+        if line == "" { continue }
+        const parts = texts.Split(line, 9)
+        if parts.Len() < 4 { continue }
+        const category = parts.At(0)
+        const code = parts.At(2)
+        var codepoints = col.NewVec<u32>()
+        var value = ""
+        const numbers = texts.Split(code, 32)
+        var index = 0
+        while index < numbers.Len() {
+            const number = parseHex(numbers.At(index))
+            index += 1
+            codepoints.Push(number)
+            value = value + texts.FromCode(u64.From(number))
+        }
+        const at = made.records.Len()
+        made.records.Push(charRecord {
+            category = text.Copy(category)
+            subgroup = parts.At(1)
+            value = text.Copy(value)
+            codepoints = $codepoints
+            name = parts.At(3)
+            variants = col.NewVec<i32>()
+        })
+        if category == "variant" {
+            pending.Push(at)
+            bases.Append(if parts.Len() > 4 { parts.At(4) } else { emptyText() })
+            continue
+        }
+        made.all.Push(at)
+        if !made.categories.Has(category) { made.categories.Set(category, col.NewVec<i32>()) }
+        discard made.categories.Edit(category, fn(&list col.Vec<i32>) void capture(at) { list.Push(at) })
+        made.index.Set(code, at)
+        if !made.index.Has(value) { made.index.Set(value, at) }
+    }
+    var next = 0
+    while next < pending.Len() {
+        var variant = 0
+        pending.Visit(next, fn(value i32) void capture(&variant) { variant = value })
+        const base = bases.At(next)
+        next += 1
+        var owner = lookupIn(made, base)
+        if owner < 0 { owner = lookupIn(made, base + " FE0F") }
+        if owner >= 0 {
+            made.records.Edit(owner, fn(&record charRecord) void capture(variant) { record.variants.Push(variant) })
+        }
+    }
+    var filled Option<databaseState> = .Some($made)
+    database.Edit(fn(&state databaseState) void capture(&filled) {
+        const taken = replace filled with .None else { return }
+        state = $taken
+    })
+}
+
+fn lookupIn(state databaseState, key String) i32 {
+    var found = -1
+    discard state.index.Visit(key, fn(at i32) void capture(&found) { found = at })
+    found
+}
+
+fn databaseLookup(key String) Option<CharItem> {
+    ensureDatabase()
+    const at = database.With(fn(state databaseState) i32 capture(key) { lookupIn(state, key) })
+    if at < 0 return .None
+    .Some(CharItem { at = at })
+}
+
+/// The characters of a category, in the order of the data file.
+fn DatabaseCategory(id String) col.Vec<CharItem> {
+    ensureDatabase()
+    database.With(fn(state databaseState) col.Vec<CharItem> capture(id) {
+        var found = col.NewVec<CharItem>()
+        discard state.categories.Visit(id, fn(list col.Vec<i32>) void capture(&found) {
+            list.Each(fn(index i32, at i32) void capture(&found) {
+                discard index
+                found.Push(CharItem { at = at })
+            })
+        })
+        found
+    })
+}
+
+fn DatabaseByText(value String) Option<CharItem> { databaseLookup(value) }
+
+/// Finds a character from its code points in hexadecimal, separated by spaces.
+fn DatabaseByCodepoints(hex String) Option<CharItem> { databaseLookup(gio.Utf8Strup(hex)) }
+
+/// A printable character that the data file does not name, or nothing.
+fn DatabaseUnnamed(code u32) Option<CharItem> {
+    if !printable(code) return .None
+    ensureDatabase()
+    database.Edit(fn(&state databaseState) Option<CharItem> capture(code) {
+        var found = -1
+        state.records.Each(fn(at i32, record charRecord) void capture(code, &found) {
+            if found >= 0 || record.category != "other" return
+            record.codepoints.Visit(0, fn(value u32) void capture(at, code, &found) {
+                if value == code { found = at }
+            })
+        })
+        if found >= 0 return .Some(CharItem { at = found })
+        var codepoints = col.NewVec<u32>()
+        codepoints.Push(code)
+        const at = state.records.Len()
+        state.records.Push(charRecord {
+            category = "other"
+            subgroup = ""
+            value = texts.FromCode(u64.From(code))
+            codepoints = $codepoints
+            name = "U+" + hexText(code, 4)
+            variants = col.NewVec<i32>()
+        })
+        .Some(CharItem { at = at })
+    })
+}
+
+fn printable(code u32) bool {
+    if code > 1114111 || (code >= 55296 && code <= 57343) return false
+    if code == 32 return true
+    gio.UnicharIsGraph(code) || gio.UnicharCategory(code) == 29
+}
+
+fn hasItem(list col.Vec<CharItem>, item CharItem) bool {
+    var found = false
+    list.Each(fn(index i32, value CharItem) void capture(item, &found) {
+        discard index
+        if value.Is(item) { found = true }
+    })
+    found
+}
+
+fn isHexCode(value String) bool {
+    const size = text.ByteLen(value)
+    if size < 2 || size > 6 return false
+    var index u64 = 0
+    while index < size {
+        const code = texts.ByteAt(value, index)
+        index += 1
+        const digit = code >= 48 && code <= 57
+        const letter = (code >= 97 && code <= 102) || (code >= 65 && code <= 70)
+        if !digit && !letter return false
+    }
+    true
+}
+
+fn splitWords(value String) texts.List { texts.Split(texts.Replace(value, "-", " "), 32) }
+
+/// Whether every word is in the name: 0 no, 1 yes, 2 yes and one starts a word.
+fn matchWords(name String, words texts.List) i32 {
+    const padded = " " + name + " "
+    var prefix = false
+    var index = 0
+    while index < words.Len() {
+        const word = words.At(index)
+        index += 1
+        if word == "" { continue }
+        if text.ByteLen(word) <= 2 {
+            if !text.Contains(padded, " " + word + " ") return 0
+            continue
+        }
+        const at = text.Find(name, word) else { return 0 }
+        if at == 0 {
+            prefix = true
+            continue
+        }
+        const before = texts.ByteAt(name, at - 1)
+        if before == 32 || before == 45 { prefix = true }
+    }
+    if prefix return 2
+    1
+}
+
+struct nameMatch {
+    at i32
+    exact bool
+    length u64
+}
+
+fn compareMatches(a nameMatch, b nameMatch) i32 {
+    if a.exact != b.exact {
+        if a.exact return -1
+        return 1
+    }
+    if a.length < b.length return -1
+    if a.length > b.length return 1
+    a.at - b.at
+}
+
+/// Finds characters by name, keyword, code or the character itself, best first.
+fn DatabaseSearch(query String, limit i32) col.Vec<CharItem> {
+    ensureDatabase()
+    var results = col.NewVec<CharItem>()
+    const wanted = texts.TrimSpace(gio.Utf8Casefold(query))
+    if wanted == "" return results
+    match DatabaseByText(texts.TrimSpace(query)) {
+        Some(direct): { results.Push(direct) }
+        None: {}
+    }
+    var hex = text.Copy(wanted)
+    if text.StartsWith(wanted, "u+") || text.StartsWith(wanted, "0x") {
+        hex = texts.Slice(wanted, 2, text.ByteLen(wanted))
+    }
+    if isHexCode(hex) {
+        match databaseLookup(gio.Utf8Strup(hex)) {
+            Some(found): {
+                if !hasItem(results, found) { results.Push(found) }
+            }
+            None: {
+                match DatabaseUnnamed(parseHex(hex)) {
+                    Some(extra): { results.Push(extra) }
+                    None: {}
+                }
+            }
+        }
+    }
+    const words = splitWords(wanted)
+    var starts = col.NewVec<nameMatch>()
+    var contains = col.NewVec<CharItem>()
+    database.With(fn(state databaseState) void capture(wanted, words, results, &starts, &contains) {
+        state.all.Each(fn(index i32, at i32) void capture(state, wanted, words, results, &starts, &contains) {
+            discard index
+            if hasItem(results, CharItem { at = at }) return
+            state.records.Visit(at, fn(record charRecord) void capture(at, wanted, words, &starts, &contains) {
+                const matched = matchWords(record.name, words)
+                if matched == 0 return
+                const exact = text.Equal(record.name, wanted)
+                if exact || matched == 2 || text.StartsWith(record.name, wanted + " ") {
+                    starts.Push(nameMatch { at = at exact = exact length = text.ByteLen(record.name) })
+                    return
+                }
+                contains.Push(CharItem { at = at })
+            })
+        })
+    })
+    starts.Sort(compareMatches)
+    starts.Each(fn(index i32, found nameMatch) void capture(limit, &results) {
+        discard index
+        if results.Len() < limit { results.Push(CharItem { at = found.at }) }
+    })
+    contains.Each(fn(index i32, found CharItem) void capture(limit, &results) {
+        discard index
+        if results.Len() < limit { results.Push(found) }
+    })
+    results
+}

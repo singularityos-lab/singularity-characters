@@ -1,5 +1,3 @@
-src/app.vala
-src/window.vala
-src/database.vala
-src/search.vala
-widget/recent_widget.vala
+singularity-characters/src/app.fn
+singularity-characters/src/search.fn
+singularity-characters/src/window.fn

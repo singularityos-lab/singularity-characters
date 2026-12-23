@@ -1,0 +1,71 @@
+package main
+
+import sinty.collections as col
+import std.fs
+import std.io
+import std.text
+import texts
+
+fn code(value u64) String { texts.FromCode(value) }
+
+fn load() void {
+    const data = fs.ReadText(io.System, "../data/characters.tsv") else { panic("data/characters.tsv is missing") }
+    DatabaseFromText(data)
+}
+
+fn first(items col.Vec<CharItem>) CharItem {
+    var found Option<CharItem> = .None
+    items.Each(fn(index i32, item CharItem) void capture(&found) {
+        if index == 0 { found = .Some(item) }
+    })
+    const item = found else { panic("no character") }
+    item
+}
+
+test "categories hold their characters and skin tones" {
+    load()
+    expect(DatabaseCategory("smileys").Len() > 100)
+    expect(DatabaseCategory("latin").Len() > 500)
+    expect(DatabaseCategory("nope").Len() == 0)
+    const wave = DatabaseByText(code(128075)) else { panic("no waving hand") }
+    expect(wave.Variants().Len() == 5)
+    expect(wave.CodeLabel() == "U+1F44B")
+    const heart = DatabaseByText(code(10084) + code(65039)) else { panic("no heart") }
+    expect(heart.CodeLabel() == "U+2764")
+}
+
+test "search finds names, codes and the character itself" {
+    load()
+    expect(first(DatabaseSearch("grinning face", 400)).Name() == "grinning face")
+    expect(first(DatabaseSearch("U+2192", 400)).Text() == code(8594))
+    expect(first(DatabaseSearch("2192", 400)).Text() == code(8594))
+    expect(first(DatabaseSearch(code(8364), 400)).Name() == "euro sign")
+    expect(DatabaseSearch("arrow right", 400).Len() > 5)
+    expect(DatabaseSearch("zzzqqq", 400).Len() == 0)
+    const graves = DatabaseSearch("a with grave", 400)
+    var matching = 0
+    graves.Each(fn(index i32, item CharItem) void capture(&matching) {
+        discard index
+        if text.Contains(" " + item.Name() + " ", " a ") && text.Contains(item.Name(), "grave") { matching += 1 }
+    })
+    expect(graves.Len() >= 2 && matching == graves.Len())
+    expect(text.EndsWith(first(graves).Name(), " a with grave"))
+}
+
+test "a letter knows its other case" {
+    load()
+    const upper = DatabaseByText(code(192)) else { panic("no letter") }
+    const pair = upper.CasePair() else { panic("no pair") }
+    expect(pair.Text() == code(224))
+    const arrow = DatabaseByText(code(8594)) else { panic("no arrow") }
+    expect(arrow.CasePair().IsNone())
+    expect(upper.DisplayName() == "Latin capital letter a with grave")
+}
+
+test "a printable character without a name is still found by code" {
+    load()
+    const found = DatabaseSearch("4e00", 400)
+    expect(first(found).Text() == code(19968))
+    expect(first(found).Name() == "U+4E00")
+    expect(first(DatabaseSearch("4e00", 400)).Is(first(found)))
+}

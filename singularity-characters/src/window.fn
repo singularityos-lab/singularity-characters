@@ -1,0 +1,723 @@
+package main
+
+import sinty
+import sinty.services
+import sinty.collections as col
+import sinty.i18n
+import sit
+import sit.gio as gio
+import std.format
+import std.text
+import texts
+
+/// A group of characters listed in the sidebar.
+struct Category {
+    Id String
+    Label String
+    Icon String
+}
+
+fn category(id String, label String, icon String) Category {
+    Category { Id = text.Copy(id) Label = text.Copy(label) Icon = text.Copy(icon) }
+}
+
+fn categories() col.Vec<Category> {
+    var all = col.NewVec<Category>()
+    all.Push(category("recent", Tr("Recently Used"), "emoji-recent-symbolic"))
+    all.Push(category("smileys", Tr("Smileys & Emotion"), "emoji-people-symbolic"))
+    all.Push(category("people", Tr("People & Body"), "emoji-body-symbolic"))
+    all.Push(category("nature", Tr("Animals & Nature"), "emoji-nature-symbolic"))
+    all.Push(category("food", Tr("Food & Drink"), "emoji-food-symbolic"))
+    all.Push(category("travel", Tr("Travel & Places"), "emoji-travel-symbolic"))
+    all.Push(category("activities", Tr("Activities"), "emoji-activities-symbolic"))
+    all.Push(category("objects", Tr("Objects"), "emoji-objects-symbolic"))
+    all.Push(category("symbols", Tr("Symbols"), "emoji-symbols-symbolic"))
+    all.Push(category("flags", Tr("Flags"), "emoji-flags-symbolic"))
+    all.Push(category("punctuation", Tr("Punctuation"), "characters-punctuation-symbolic"))
+    all.Push(category("arrows", Tr("Arrows"), "characters-arrows-symbolic"))
+    all.Push(category("math", Tr("Math"), "characters-math-symbolic"))
+    all.Push(category("currency", Tr("Currency"), "characters-currency-symbolic"))
+    all.Push(category("letterlike", Tr("Letterlike"), "characters-letterlike-symbolic"))
+    all.Push(category("technical", Tr("Shapes & Technical"), "characters-technical-symbolic"))
+    all.Push(category("latin", Tr("Latin"), "characters-latin-symbolic"))
+    all.Push(category("greek", Tr("Greek"), "characters-greek-symbolic"))
+    all.Push(category("cyrillic", Tr("Cyrillic"), "characters-cyrillic-symbolic"))
+    all
+}
+
+fn labelFor(id String) String {
+    const all = categories()
+    var label = ""
+    all.Each(fn(index i32, found Category) void capture(id, &label) {
+        discard index
+        if text.Equal(found.Id, id) { label = text.Copy(found.Label) }
+    })
+    label
+}
+
+/// The parts of a window the code updates.
+struct CharactersWindow {
+    window sinty.AppWindow
+    search sinty.SearchBubble
+    store sit.ListStore
+    selection sit.SingleSelection
+    grid sit.GridView
+    stack sit.Stack
+    header sit.Box
+    title sit.Label
+    subtitle sit.Label
+    copied sit.Label
+    pane sinty.DetailPane
+    hero sit.Label
+    charName sit.Label
+    charCode sit.Label
+    charGroup sit.Label
+    variants sit.FlowBox
+    variantsTitle sit.Label
+    caseButton sit.Button
+
+    fn key(self) String { windowKey(self.window.Window) }
+
+    fn handle(self) CharactersWindow {
+        CharactersWindow {
+            window = self.window search = self.search store = self.store selection = self.selection
+            grid = self.grid stack = self.stack header = self.header title = self.title subtitle = self.subtitle
+            copied = self.copied pane = self.pane hero = self.hero charName = self.charName charCode = self.charCode
+            charGroup = self.charGroup variants = self.variants variantsTitle = self.variantsTitle caseButton = self.caseButton
+        }
+    }
+
+    fn current(self) String { windowText(self.key(), true) }
+
+    fn query(self) String { windowText(self.key(), false) }
+
+    fn setPlace(self, current String, query String) void {
+        editWindow(self.key(), fn(&record windowRecord) void capture(current, query) {
+            record.current = text.Copy(current)
+            record.query = text.Copy(query)
+        })
+    }
+
+    fn setQuery(self, query String) void {
+        editWindow(self.key(), fn(&record windowRecord) void capture(query) { record.query = text.Copy(query) })
+    }
+
+    fn shown(self) Option<CharItem> {
+        var found Option<CharItem> = .None
+        editWindow(self.key(), fn(&record windowRecord) void capture(&found) { found = record.shown })
+        found
+    }
+
+    fn setShown(self, item Option<CharItem>) void {
+        editWindow(self.key(), fn(&record windowRecord) void capture(item) { record.shown = item })
+        const enabled = item.IsSome()
+        self.window.EnableCommand("copy", enabled)
+        self.window.EnableCommand("copy-code", enabled)
+    }
+
+    fn hasRow(self, id String) bool {
+        var known = false
+        editWindow(self.key(), fn(&record windowRecord) void capture(id, &known) { known = record.rows.Has(id) })
+        known
+    }
+
+    fn choose(self, id String) void {
+        if !self.hasRow(id) return
+        self.setPlace(id, "")
+        self.refresh()
+    }
+
+    /// Goes to the recent characters.
+    fn ShowRecent(self) void { self.choose("recent") }
+
+    fn showCategory(self, id String) void {
+        if !self.hasRow(id) return
+        self.setPlace(id, "")
+        self.search.Entry().SetText("")
+        self.refresh()
+    }
+
+    /// Shows the characters that match a text.
+    fn SearchFor(self, query String) void {
+        self.search.Entry().SetText(query)
+        self.setQuery(query)
+        self.refresh()
+    }
+
+    /// Finds a character and selects it.
+    fn Reveal(self, item CharItem) void {
+        editWindow(self.key(), fn(&record windowRecord) void capture(item) { record.pending = .Some(item) })
+        self.SearchFor(item.Text())
+    }
+
+    /// What the window needs to be rebuilt on another device.
+    fn SaveMigration(self) sinty.Variant {
+        var data = sinty.NewVariantBuilder("a{sv}")
+        data.AddEntry("category", sinty.VariantText(self.current()))
+        data.AddEntry("query", sinty.VariantText(self.query()))
+        match self.shown() {
+            Some(item): { data.AddEntry("character", sinty.VariantText(item.Text())) }
+            None: {}
+        }
+        data.End()
+    }
+
+    /// Puts back what SaveMigration kept.
+    fn RestoreMigration(self, data sinty.Variant) void {
+        const place = data.LookupText("category", "")
+        if self.hasRow(place) { self.setPlace(place, self.query()) }
+        self.SearchFor(data.LookupText("query", ""))
+        const character = data.LookupText("character", "")
+        if character != "" { discard self.selectText(character) }
+    }
+
+    fn itemAt(self, position u32) Option<CharItem> {
+        const item = self.store.GetItem(position) else { return .None }
+        charOf(item)
+    }
+
+    fn selectText(self, value String) bool {
+        const count = self.store.GetNItems()
+        var index u32 = 0
+        while index < count {
+            const item = self.itemAt(index) else { return false }
+            if item.Text() == value {
+                self.selection.SetSelected(index)
+                return true
+            }
+            index += 1
+        }
+        false
+    }
+
+    fn selectPending(self) void {
+        var pending Option<CharItem> = .None
+        editWindow(self.key(), fn(&record windowRecord) void capture(&pending) { pending = record.pending })
+        const item = pending else { return }
+        if self.query() != item.Text() {
+            editWindow(self.key(), fn(&record windowRecord) void { record.pending = .None })
+            return
+        }
+        discard self.selectText(item.Text())
+    }
+
+    fn drawable(self, item CharItem) bool {
+        if item.IsEmoji() return true
+        const value = item.Text()
+        var known = false
+        var answer = false
+        glyphs.With(fn(all col.Map<bool>) void capture(value, &known, &answer) {
+            known = all.Visit(value, fn(ok bool) void capture(&answer) { answer = ok })
+        })
+        if known return answer
+        var layout = self.title.CreatePangoLayout(value)
+        const ok = layout.GetUnknownGlyphsCount() == 0
+        glyphs.Edit(fn(&all col.Map<bool>) void capture(value, ok) { all.Set(value, ok) })
+        ok
+    }
+
+    fn refresh(self) void {
+        const query = self.query()
+        const current = self.current()
+        const searching = texts.TrimSpace(query) != ""
+        editWindow(self.key(), fn(&record windowRecord) void capture(query, current) {
+            record.rows.Each(fn(id String, row sinty.SidebarRow) void capture(query, current) {
+                row.SetActive(query == "" && text.Equal(id, current))
+            })
+        })
+        var items = if searching { DatabaseSearch(query, 400) } else { if current == "recent" { recentItems() } else { DatabaseCategory(current) } }
+        const count = items.Len()
+        if searching {
+            self.title.SetLabel(Tr("Results"))
+            self.subtitle.SetLabel(if count >= 400 { Tr("Showing the first 400 matches") } else { countLabel(count) })
+        } else {
+            self.title.SetLabel(labelFor(current))
+            self.subtitle.SetLabel(if current == "recent" && count == 0 { Tr("No recent characters") } else { countLabel(count) })
+        }
+        if current != "recent" || searching {
+            var kept = col.NewVec<CharItem>()
+            const window = self.handle()
+            items.Each(fn(index i32, item CharItem) void capture(window, &kept) {
+                discard index
+                if window.drawable(item) { kept.Push(item) }
+            })
+            if kept.Len() != count {
+                if !searching { self.subtitle.SetLabel(countLabel(kept.Len())) }
+                items = kept
+            }
+        }
+        self.selection.SetSelected(sit.InvalidListPosition())
+        self.store.RemoveAll()
+        fillStore(self.store, items)
+        const empty = items.Len() == 0
+        const neverUsed = empty && current == "recent" && !searching
+        self.header.SetVisible(!neverUsed)
+        self.stack.SetVisibleChildName(if neverUsed { "recent-empty" } else { if empty { "empty" } else { "grid" } })
+        if !empty { self.grid.ScrollTo(0, sit.ListScrollNone(), sit.NewScrollInfo()) }
+        self.selectPending()
+    }
+
+    fn onSelected(self) void {
+        const position = self.selection.GetSelected()
+        const item = self.itemAt(position) else {
+            self.pane.SetRevealPanel(false)
+            self.setShown(.None)
+            return
+        }
+        self.showItem(item)
+    }
+
+    fn showItem(self, item CharItem) void {
+        self.setShown(.Some(item))
+        self.hero.SetLabel(item.Text())
+        self.charName.SetLabel(item.DisplayName())
+        self.charCode.SetLabel(item.CodeLabel())
+        const group = labelFor(item.Category())
+        self.charGroup.SetLabel(group)
+        self.charGroup.SetVisible(group != "")
+        self.variants.RemoveAll()
+        const others = item.Variants()
+        const window = self.handle()
+        others.Each(fn(index i32, variant CharItem) void capture(window) {
+            discard index
+            const button = sit.NewButtonWithLabel(variant.Text())
+            button.AddCssClass("flat")
+            button.AddCssClass("characters-variant")
+            button.SetTooltipText(variant.DisplayName())
+            const target = window.handle()
+            discard button.OnClicked(fn() void capture($target, variant) { target.copy(variant) })
+            window.variants.Append(button)
+        })
+        self.variants.SetVisible(others.Len() > 0)
+        self.variantsTitle.SetVisible(others.Len() > 0)
+        const pair = item.CasePair()
+        self.caseButton.SetVisible(pair.IsSome())
+        match pair {
+            Some(other): {
+                const value = other.Text()
+                const upper = gio.Utf8Strup(value) == value
+                self.caseButton.SetLabel(i18n.Fill1(if upper { Tr("Uppercase: %s") } else { Tr("Lowercase: %s") }, value))
+            }
+            None: {}
+        }
+        self.pane.SetRevealPanel(true)
+    }
+
+    fn copy(self, item CharItem) void {
+        self.title.GetClipboard().SetText(item.Text())
+        AddRecent(item.Text())
+        self.flash(i18n.Fill1(Tr("Copied %s"), item.Text()))
+        if self.current() != "recent" || self.query() != "" return
+        const position = self.selection.GetSelected()
+        self.refresh()
+        if position != sit.InvalidListPosition() { self.selection.SetSelected(0) }
+    }
+
+    fn copyShown(self) void {
+        const item = self.shown() else { return }
+        self.copy(item)
+    }
+
+    fn copyShownCode(self) void {
+        const item = self.shown() else { return }
+        self.title.GetClipboard().SetText(item.CodeLabel())
+        self.flash(i18n.Fill1(Tr("Copied %s"), item.CodeLabel()))
+    }
+
+    fn flash(self, value String) void {
+        self.copied.SetLabel(value)
+        self.copied.SetVisible(true)
+        const label = self.copied
+        const app = self.window
+        editWindow(self.key(), fn(&record windowRecord) void capture(label, app) {
+            if record.timer != 0 { discard sit.RemoveSource(record.timer) }
+            record.timer = sit.AddTimeout(0, 1600, fn() bool capture(label, app) {
+                label.SetVisible(false)
+                editWindow(windowKey(app.Window), fn(&record windowRecord) void { record.timer = 0 })
+                false
+            })
+        })
+    }
+}
+
+struct windowRecord {
+    window Option<CharactersWindow>
+    rows col.Map<sinty.SidebarRow>
+    current String
+    query String
+    shown Option<CharItem>
+    pending Option<CharItem>
+    timer u32
+}
+
+@threadlocal
+var windows col.Map<windowRecord> = col.NewMap<windowRecord>()
+
+@threadlocal
+var glyphs col.Map<bool> = col.NewMap<bool>()
+
+fn windowKey(window sit.Window) String {
+    const id = window.Id()
+    format.U32(id.Slot) + ":" + format.U32(id.Generation)
+}
+
+fn editWindow(key String, change fn(&windowRecord) void) void {
+    windows.Edit(fn(&all col.Map<windowRecord>) void capture(key, change) { discard all.Edit(key, change) })
+}
+
+fn windowText(key String, place bool) String {
+    var found = ""
+    editWindow(key, fn(&record windowRecord) void capture(place, &found) {
+        found = if place { text.Copy(record.current) } else { text.Copy(record.query) }
+    })
+    found
+}
+
+fn isCharactersWindow(window sit.Window) bool {
+    const key = windowKey(window)
+    windows.With(fn(all col.Map<windowRecord>) bool capture(key) { all.Has(key) })
+}
+
+fn windowOf(window sit.Window) CharactersWindow {
+    var found Option<CharactersWindow> = .None
+    editWindow(windowKey(window), fn(&record windowRecord) void capture(&found) {
+        found = record.window
+    })
+    const known = found else { panic("not a Characters window") }
+    known
+}
+
+fn countLabel(count i32) String {
+    i18n.Fill1(TrN("%d character", "%d characters", count), format.I32(count))
+}
+
+fn charOf(item sit.ModelItem) Option<CharItem> {
+    match item {
+        Number(at): {
+            const index = i32.From(at) else { return .None }
+            .Some(CharItem { at = index })
+        }
+        _: .None
+    }
+}
+
+fn fillStore(store sit.ListStore, items col.Vec<CharItem>) void {
+    const count = u32.From(items.Len()) else { return }
+    store.SpliceWith(0, 0, count, fn(index u32) sit.ModelItem capture(items) {
+        const position = i32.From(index) else { return .None }
+        var at = 0
+        items.Visit(position, fn(item CharItem) void capture(&at) { at = item.at })
+        .Number(i64.From(at))
+    })
+}
+
+fn dimmedLabel(value String) sit.Label {
+    const label = sit.NewLabel(value)
+    label.AddCssClass("dim-label")
+    label
+}
+
+fn newGlyphFactory() sit.SignalListItemFactory {
+    const factory = sit.NewSignalListItemFactory()
+    discard factory.OnSetup(fn(item sit.ListItem) void {
+        const glyph = sit.NewLabel("")
+        glyph.AddCssClass("characters-glyph")
+        glyph.SetSizeRequest(64, 64)
+        glyph.SetHalign(.Center)
+        glyph.SetValign(.Center)
+        item.SetChild(glyph)
+    })
+    discard factory.OnBind(fn(item sit.ListItem) void {
+        const model = item.GetItem() else { return }
+        const character = charOf(model) else { return }
+        const child = item.GetChild() else { return }
+        const glyph = child.AsLabel() else { return }
+        glyph.SetLabel(character.Text())
+        glyph.SetTooltipText(character.DisplayName())
+    })
+    factory
+}
+
+/// Builds a window of Characters.
+fn NewCharactersWindow(host sinty.AppHost) CharactersWindow {
+    const app = host.NewWindow(Tr("Characters"), 1060, 720)
+    const key = windowKey(app.Window)
+    const start = if Recent().Len() > 0 { "recent" } else { "smileys" }
+    windows.Edit(fn(&all col.Map<windowRecord>) void capture(key, start) {
+        all.Set(key, windowRecord {
+            window = .None rows = col.NewMap<sinty.SidebarRow>() current = text.Copy(start) query = ""
+            shown = .None pending = .None timer = 0
+        })
+    })
+    const sidebar = sinty.NewAppSidebar(220)
+    app.SetSidebar(sidebar.Root)
+    app.SetSidebarVisible(true)
+    const search = app.AddBubbleSearch(Tr("Search Characters"), fn(value String) void capture(app) { typed(windowKey(app.Window), value) })
+    search.Entry().SetInputHints(sit.InputHintsNoSpellcheck() | sit.InputHintsNoEmoji())
+    const copied = app.AddBubbleLabel("", app.ForceSsd())
+    copied.SetVisible(false)
+
+    const content = sit.NewBox(.Horizontal, 0)
+    const main = sit.NewBox(.Vertical, 0)
+    main.SetHexpand(true)
+    const header = sit.NewBox(.Vertical, 2)
+    header.SetMarginStart(24)
+    header.SetMarginEnd(24)
+    header.SetMarginBottom(10)
+    header.SetMarginTop(16)
+    sinty.ApplyViewEdge(header)
+    const title = sit.NewLabel("")
+    title.SetXalign(0.0)
+    title.AddCssClass("title-2")
+    const subtitle = dimmedLabel("")
+    subtitle.SetXalign(0.0)
+    header.Append(title)
+    header.Append(subtitle)
+    main.Append(header)
+
+    const store = sit.NewListStore()
+    const selection = sit.NewSingleSelection(store)
+    selection.SetAutoselect(false)
+    selection.SetCanUnselect(true)
+    selection.SetSelected(sit.InvalidListPosition())
+    const grid = sit.NewGridView(.Some(selection.AsSelectionModel()), .Some(newGlyphFactory().AsListItemFactory()))
+    grid.AddCssClass("characters-grid")
+    grid.SetMaxColumns(40)
+    grid.SetMinColumns(3)
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetPolicy(.Never, .Automatic)
+    scroll.SetVexpand(true)
+    scroll.SetChild(grid)
+
+    const empty = sinty.NewStatusPage(
+        "system-search",
+        Tr("No Characters Found"),
+        Tr("Try another word, or type a code such as U+263A.")
+    )
+    const clear = sit.NewButtonWithLabel(Tr("Clear Search"))
+    clear.SetHalign(.Center)
+    clear.AddCssClass("pill")
+    clear.AddCssClass("suggested-action")
+    empty.SetChild(.Some(clear.AsWidget()))
+    const stack = sit.NewStack()
+    stack.SetTransitionType(.Crossfade)
+    discard stack.AddNamed(scroll, "grid")
+    discard stack.AddNamed(empty.Root, "empty")
+    const never = sinty.NewWelcomePage("document-open-recent", Tr("Nothing Used Yet"), Tr("Double-click a character or press Enter to copy it."))
+    never.SetSection(true)
+    discard stack.AddNamed(never.Root, "recent-empty")
+    main.Append(stack)
+    const pane = sinty.NewDetailPane(main)
+    pane.Widget.SetHexpand(true)
+    pane.SetPanelWidth(316)
+    content.Append(pane.Widget)
+
+    const made = CharactersWindow {
+        window = app search = search store = store selection = selection grid = grid stack = stack
+        header = header title = title subtitle = subtitle copied = copied pane = pane hero = sit.NewLabel("")
+        charName = sit.NewLabel("") charCode = sit.NewLabel("") charGroup = sit.NewLabel("") variants = sit.NewFlowBox()
+        variantsTitle = sit.NewLabel(Tr("Skin Tones")) caseButton = sit.NewButton()
+    }
+    editWindow(key, fn(&record windowRecord) void capture(made) { record.window = .Some(made) })
+    discard app.Window.OnDestroy(fn() void capture(app) {
+        const key = windowKey(app.Window)
+        windows.Edit(fn(&all col.Map<windowRecord>) void capture(key) {
+            discard all.Edit(key, fn(&record windowRecord) void {
+                if record.timer != 0 { discard sit.RemoveSource(record.timer) }
+            })
+            discard all.Remove(key)
+        })
+    })
+    buildSidebar(made, sidebar.Content)
+    fillWelcome(made, never)
+    pane.SetPanel(.Some(buildPanel(made).AsWidget()))
+    pane.AttachBackBubble(app)
+    pane.OnPanelClosed(fn() void capture(selection) {
+        if selection.GetSelected() != sit.InvalidListPosition() { selection.SetSelected(sit.InvalidListPosition()) }
+    })
+    const selected = made.handle()
+    discard selection.OnSelectedNotify(fn() void capture($selected) { selected.onSelected() })
+    const activated = made.handle()
+    discard grid.OnActivate(fn(position u32) void capture($activated) {
+        const item = activated.itemAt(position) else { return }
+        activated.copy(item)
+    })
+    const cleared = made.handle()
+    discard clear.OnClicked(fn() void capture($cleared) {
+        cleared.search.Entry().SetText("")
+        cleared.setQuery("")
+        cleared.refresh()
+    })
+    app.SetContent(content)
+    addKeys(made)
+    addActions(made)
+    made.setShown(.None)
+    made.refresh()
+    made
+}
+
+fn typed(key String, value String) void {
+    if windowText(key, false) == value return
+    var found Option<CharactersWindow> = .None
+    editWindow(key, fn(&record windowRecord) void capture(&found) {
+        found = record.window
+    })
+    const window = found else { return }
+    window.setQuery(value)
+    window.refresh()
+}
+
+fn buildSidebar(window CharactersWindow, content sit.Box) void {
+    const all = categories()
+    all.Each(fn(index i32, found Category) void capture(window, content) {
+        if index == 1 { content.Append(sinty.NewSidebarSectionLabel(Tr("Emoji"))) }
+        if index == 10 { content.Append(sinty.NewSidebarSectionLabel(Tr("Symbols"))) }
+        if index == 16 { content.Append(sinty.NewSidebarSectionLabel(Tr("Letters"))) }
+        const row = sinty.NewSidebarRow(found.Icon, found.Label)
+        const target = window.handle()
+        const id = text.Copy(found.Id)
+        discard row.Button.OnClicked(fn() void capture($target, $id) { target.choose(id) })
+        const name = text.Copy(found.Id)
+        editWindow(window.key(), fn(&record windowRecord) void capture(name, row) { record.rows.Set(name, row) })
+        content.Append(row.Button)
+    })
+}
+
+fn fillWelcome(window CharactersWindow, page sinty.WelcomePage) void {
+    const emoji = window.handle()
+    page.AddAction("dev.sinty.characters", Tr("Browse Emoji"), Tr("Smileys, people, animals, food and more"), fn() void capture($emoji) {
+        emoji.showCategory("smileys")
+    })
+    const symbols = window.handle()
+    page.AddAction("font-x-generic", Tr("Browse Symbols"), Tr("Punctuation, arrows, math and currency signs"), fn() void capture($symbols) {
+        symbols.showCategory("punctuation")
+    })
+    const search = window.search
+    page.AddAction("system-search", Tr("Search Characters"), Tr("Find a character by name or by a code such as U+263A"), fn() void capture(search) {
+        search.GrabFocusEntry()
+    })
+}
+
+fn buildPanel(window CharactersWindow) sit.Box {
+    const outer = sit.NewBox(.Vertical, 0)
+    outer.SetMarginEnd(16)
+    outer.SetMarginBottom(16)
+    sinty.ApplyViewEdge(outer)
+    const panel = sit.NewBox(.Vertical, 12)
+    panel.AddCssClass("characters-panel")
+    panel.SetVexpand(true)
+    const hero = window.hero
+    hero.AddCssClass("characters-hero")
+    hero.SetSizeRequest(-1, 170)
+    hero.SetSelectable(true)
+    panel.Append(hero)
+    const name = window.charName
+    name.AddCssClass("title-4")
+    name.SetWrap(true)
+    name.SetJustify(.Center)
+    name.SetMaxWidthChars(24)
+    panel.Append(name)
+    const code = window.charCode
+    code.AddCssClass("characters-code")
+    code.AddCssClass("dim-label")
+    code.SetSelectable(true)
+    panel.Append(code)
+    const group = window.charGroup
+    group.AddCssClass("characters-chip")
+    group.SetHalign(.Center)
+    panel.Append(group)
+    const variantsTitle = window.variantsTitle
+    variantsTitle.SetXalign(0.0)
+    variantsTitle.AddCssClass("heading")
+    variantsTitle.SetMarginTop(6)
+    panel.Append(variantsTitle)
+    const variants = window.variants
+    variants.SetSelectionMode(.None)
+    variants.SetMaxChildrenPerLine(6)
+    variants.SetColumnSpacing(4)
+    variants.SetRowSpacing(4)
+    panel.Append(variants)
+    const caseButton = window.caseButton
+    caseButton.AddCssClass("flat")
+    caseButton.SetHalign(.Center)
+    const paired = window.handle()
+    discard caseButton.OnClicked(fn() void capture($paired) {
+        const item = paired.shown() else { return }
+        const pair = item.CasePair() else { return }
+        paired.showItem(pair)
+    })
+    panel.Append(caseButton)
+    const spacer = sit.NewBox(.Vertical, 0)
+    spacer.SetVexpand(true)
+    panel.Append(spacer)
+    const copyButton = sit.NewButtonWithLabel(Tr("Copy Character"))
+    copyButton.AddCssClass("suggested-action")
+    copyButton.AddCssClass("pill")
+    const copying = window.handle()
+    discard copyButton.OnClicked(fn() void capture($copying) { copying.copyShown() })
+    panel.Append(copyButton)
+    const codeButton = sit.NewButtonWithLabel(Tr("Copy Code"))
+    codeButton.AddCssClass("flat")
+    const coding = window.handle()
+    discard codeButton.OnClicked(fn() void capture($coding) { coding.copyShownCode() })
+    panel.Append(codeButton)
+    const shareButton = sit.NewButtonWithLabel(Tr("Share…"))
+    shareButton.AddCssClass("flat")
+    const sharing = window.handle()
+    discard shareButton.OnClicked(fn() void capture($sharing) {
+        const item = sharing.shown() else { return }
+        shareCharacter(sharing.window.Window, item)
+    })
+    panel.Append(shareButton)
+    outer.Append(panel)
+    outer
+}
+
+fn shareCharacter(window sit.Window, item CharItem) void {
+    discard services.ShareText(window, item.Text(), Tr("Character"))
+}
+
+fn addKeys(window CharactersWindow) void {
+    const keys = sit.NewEventControllerKey()
+    const target = window.handle()
+    discard keys.OnKeyPressed(fn(keyval u32, code u32, state u32) bool capture($target) {
+        discard code
+        if keyval == sit.KeyEscape() && target.selection.GetSelected() != sit.InvalidListPosition() {
+            target.selection.SetSelected(sit.InvalidListPosition())
+            return true
+        }
+        if (state & sit.ModifierTypeControlMask()) == 0 return false
+        if (keyval == 99 || keyval == 67) && target.shown().IsSome() && !editing(target.window.Window) {
+            target.copyShown()
+            return true
+        }
+        if keyval == 102 || keyval == 70 {
+            target.search.GrabFocusEntry()
+            return true
+        }
+        false
+    })
+    window.window.Window.AddController(keys)
+}
+
+fn editing(window sit.Window) bool {
+    const focus = window.GetFocus() else { return false }
+    focus.AsEditable().IsSome()
+}
+
+fn addCommand(window CharactersWindow, name String, $handler fn(CharactersWindow) void) void {
+    const target = window.handle()
+    window.window.AddCommand(name, fn() void capture($target, $handler) { handler(target) })
+}
+
+fn addActions(window CharactersWindow) void {
+    addCommand(window, "copy", fn(target CharactersWindow) void { target.copyShown() })
+    addCommand(window, "copy-code", fn(target CharactersWindow) void { target.copyShownCode() })
+    addCommand(window, "find", fn(target CharactersWindow) void { target.search.GrabFocusEntry() })
+    addCommand(window, "toggle-sidebar", fn(target CharactersWindow) void {
+        target.window.SetSidebarVisible(!target.window.SidebarVisible())
+    })
+    addCommand(window, "close", fn(target CharactersWindow) void { target.window.Window.Close() })
+    const target = window.handle()
+    window.window.AddValueCommand("category", "s", fn(value sinty.Variant) void capture($target) { target.choose(value.Text()) })
+}

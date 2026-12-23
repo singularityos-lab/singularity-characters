@@ -1,4 +1,4 @@
-project('singularity-characters', ['vala', 'c'],
+project('singularity-characters', 'c',
   version: '0.1.0',
   meson_version: '>= 0.59.0'
 )
@@ -7,47 +7,69 @@ i18n = import('i18n')
 add_project_arguments('-DGETTEXT_PACKAGE="singularity-characters"', language: 'c')
 subdir('po')
 
-gnome = import('gnome')
+foundation_binary = get_option('foundation_binary')
 
-gtk_dep = dependency('sit-1')
-gee_dep = dependency('gee-0.8')
+if get_option('legacy_vala')
+  add_languages('vala', native: false)
 
-libsingularity_dep = dependency('singularity-1.0',
-  fallback: ['libsingularity', 'libsingularity_dep']
-)
+  gnome = import('gnome')
 
-if not meson.is_subproject() and libsingularity_dep.type_name() == 'internal'
-  libsingularity_vapi_dir = join_paths(meson.project_build_root(), 'subprojects', 'libsingularity')
-  add_project_arguments(['--vapidir=' + libsingularity_vapi_dir], language: 'vala')
+  gtk_dep = dependency('sit-1')
+  gee_dep = dependency('gee-0.8')
+
+  libsingularity_dep = dependency('singularity-1.0',
+    fallback: ['libsingularity', 'libsingularity_dep']
+  )
+
+  if not meson.is_subproject() and libsingularity_dep.type_name() == 'internal'
+    libsingularity_vapi_dir = join_paths(meson.project_build_root(), 'subprojects', 'libsingularity')
+    add_project_arguments(['--vapidir=' + libsingularity_vapi_dir], language: 'vala')
+  endif
+
+  resources = gnome.compile_resources(
+    'singularity-characters-resources',
+    'legacy/resources/dev.sinty.characters.gresource.xml',
+    source_dir: [meson.current_source_dir() / 'data', meson.current_source_dir() / 'data' / 'icons'],
+  )
+
+  executable('singularity-characters',
+    files('legacy/src/database.vala', 'legacy/src/search.vala', 'legacy/src/agent_intents.vala', 'legacy/src/app.vala', 'legacy/src/window.vala') + [resources],
+    dependencies: [gtk_dep, gee_dep, libsingularity_dep],
+    install: true
+  )
+
+  database_test = executable('characters-test',
+    files('legacy/src/database.vala', 'legacy/tests/database_test.vala'),
+    dependencies: [gee_dep, dependency('gio-2.0')],
+  )
+  test('characters', database_test, env: ['CHARACTERS_DATA=' + meson.current_source_dir() / 'data' / 'characters.tsv'])
+
+  shared_module('singularity-characters-widget',
+    files('legacy/widget/recent_widget.vala'),
+    dependencies: [gtk_dep, libsingularity_dep],
+    install: true,
+    install_dir: get_option('libdir') / 'singularity' / 'widgets'
+  )
+elif foundation_binary == ''
+  foundationc = find_program('foundationc')
+  custom_target('singularity-characters',
+    output: 'singularity-characters',
+    command: [foundationc, 'build', meson.current_source_dir() / 'singularity-characters', '-o', '@OUTPUT@'],
+    build_always_stale: true,
+    build_by_default: true,
+    install: true,
+    install_dir: get_option('bindir')
+  )
+else
+  install_data(foundation_binary,
+    rename: 'singularity-characters',
+    install_mode: 'rwxr-xr-x',
+    install_dir: get_option('bindir')
+  )
 endif
-
-resources = gnome.compile_resources(
-  'singularity-characters-resources',
-  'resources/dev.sinty.characters.gresource.xml',
-  source_dir: [meson.current_source_dir() / 'data', meson.current_source_dir() / 'data' / 'icons'],
-)
-
-executable('singularity-characters',
-  files('src/database.vala', 'src/search.vala', 'src/agent_intents.vala', 'src/app.vala', 'src/window.vala') + [resources],
-  dependencies: [gtk_dep, gee_dep, libsingularity_dep],
-  install: true
-)
-
-database_test = executable('characters-test',
-  files('src/database.vala', 'tests/database_test.vala'),
-  dependencies: [gee_dep, dependency('gio-2.0')],
-)
-test('characters', database_test, env: ['CHARACTERS_DATA=' + meson.current_source_dir() / 'data' / 'characters.tsv'])
 
 install_data('data/dev.sinty.characters.desktop',
   install_dir: get_option('datadir') / 'applications'
-)
-
-shared_module('singularity-characters-widget',
-  files('widget/recent_widget.vala'),
-  dependencies: [gtk_dep, libsingularity_dep],
-  install: true,
-  install_dir: get_option('libdir') / 'singularity' / 'widgets'
 )
 
 install_data('widget/dev.sinty.characters.recent.widget',
@@ -66,6 +88,15 @@ configure_file(
   output: 'dev.sinty.characters.service',
   configuration: service_conf,
   install_dir: get_option('datadir') / 'dbus-1' / 'services'
+)
+
+install_data('data/characters.tsv',
+  install_dir: get_option('datadir') / 'singularity-characters'
+)
+
+install_subdir('data/icons/symbolic',
+  install_dir: get_option('datadir') / 'singularity-characters' / 'icons',
+  strip_directory: true
 )
 
 install_data('data/dev.sinty.characters.gschema.xml',

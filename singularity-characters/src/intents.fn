@@ -1,0 +1,149 @@
+package main
+
+import sinty
+import sinty.collections as col
+import sit.gio as gio
+import std.text
+import texts
+
+fn itemJson(item CharItem) String {
+    var json = "{\"character\":" + texts.JSONText(item.Text()) + ",\"name\":" + texts.JSONText(item.DisplayName()) +
+        ",\"code\":" + texts.JSONText(item.CodeLabel()) + ",\"category\":" + texts.JSONText(item.Category())
+    const variants = item.Variants()
+    if variants.Len() > 0 {
+        var list = texts.NewList()
+        variants.Each(fn(index i32, variant CharItem) void capture(&list) {
+            discard index
+            list.Append(texts.JSONText(variant.Text()))
+        })
+        json = json + ",\"variants\":[" + texts.Join(list, ",") + "]"
+    }
+    json + "}"
+}
+
+fn itemsJson(items col.Vec<CharItem>) String {
+    var list = texts.NewList()
+    items.Each(fn(index i32, item CharItem) void capture(&list) {
+        discard index
+        list.Append(itemJson(item))
+    })
+    "[" + texts.Join(list, ",") + "]"
+}
+
+struct intentProblem {
+    failure sinty.IntentFailure
+    message String
+}
+
+fn findCharacter(wanted String) Result<CharItem, intentProblem> {
+    if wanted == "" {
+        return .Err(intentProblem { failure = .InvalidArgument message = "give the character, its name or its code" })
+    }
+    match DatabaseByText(wanted) {
+        Some(found): { return .Ok(found) }
+        None: {}
+    }
+    const upper = gio.Utf8Strup(wanted)
+    const hex = texts.Replace(texts.Replace(texts.Replace(upper, "U+", ""), "0X", ""), " ", "-")
+    match DatabaseByCodepoints(hex) {
+        Some(found): { return .Ok(found) }
+        None: {}
+    }
+    const matches = DatabaseSearch(wanted, 50)
+    const folded = gio.Utf8Casefold(wanted)
+    var exact Option<CharItem> = .None
+    var first Option<CharItem> = .None
+    matches.Each(fn(index i32, item CharItem) void capture(folded, &exact, &first) {
+        if index == 0 { first = .Some(item) }
+        if exact.IsNone() && gio.Utf8Casefold(item.Name()) == folded { exact = .Some(item) }
+    })
+    match exact {
+        Some(found): { return .Ok(found) }
+        None: {}
+    }
+    const only = first else {
+        return .Err(intentProblem { failure = .NotFound message = "no character matches " + wanted })
+    }
+    if matches.Len() == 1 return .Ok(only)
+    const count = gio.StrdupPrintf("%d", [gio.PrintfD(i64.From(matches.Len()))])
+    .Err(intentProblem {
+        failure = .InvalidArgument
+        message = count + " characters match " + wanted + "; pass the character itself from characters_search"
+    })
+}
+
+fn answerFind(call sinty.AgentCall) void {
+    var arguments = sinty.AgentArguments(call)
+    const query = texts.TrimSpace(sinty.AgentText(&arguments, "query"))
+    if query == "" {
+        sinty.FailIntent(call, .InvalidArgument, "give what to look for")
+        return
+    }
+    const limit = i32.From(sinty.AgentNumber(&arguments, "limit", 20, 1, 100)) else { 20 }
+    sinty.ReplyIntent(call, "{\"results\":" + itemsJson(DatabaseSearch(query, limit)) + "}")
+}
+
+fn answerRecent(call sinty.AgentCall) void {
+    sinty.ReplyIntent(call, itemsJson(recentItems()))
+}
+
+/// The recent characters that the database knows.
+fn recentItems() col.Vec<CharItem> {
+    const recent = Recent()
+    var items = col.NewVec<CharItem>()
+    var index = 0
+    while index < recent.Len() {
+        match DatabaseByText(recent.At(index)) {
+            Some(item): { items.Push(item) }
+            None: {}
+        }
+        index += 1
+    }
+    items
+}
+
+fn answerCopy(call sinty.AgentCall) void {
+    var arguments = sinty.AgentArguments(call)
+    const wanted = texts.TrimSpace(sinty.AgentText(&arguments, "character"))
+    const code = sinty.AgentBool(&arguments, "code")
+    const item = findCharacter(wanted) else problem {
+        sinty.FailIntent(call, problem.failure, problem.message)
+        return
+    }
+    const value = if code { item.CodeLabel() } else { item.Text() }
+    if !code {
+        AddRecent(item.Text())
+        const recent = Recent()
+        if recent.Len() == 0 || recent.At(0) != item.Text() {
+            sinty.FailIntent(call, .Failed, item.Text() + " was not added to Recently Used")
+            return
+        }
+    }
+    sinty.ReplyIntent(call, "{\"copied\":" + texts.JSONText(value) + ",\"name\":" + texts.JSONText(item.DisplayName()) +
+        ",\"private\":{\"clipboard\":{\"text\":" + texts.JSONText(value) + ",\"sensitive\":false,\"clear_after\":0}}}")
+}
+
+/// Adds what the system agent can ask of Characters.
+fn InstallIntents(host sinty.AppHost) void {
+    host.AddIntent(
+        "characters_search",
+        "Find emoji, symbols and letters by name, keyword, the character itself or its Unicode code such as U+2192.",
+        "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"query\"]}",
+        .Read,
+        answerFind
+    )
+    host.AddIntent(
+        "characters_recent",
+        "The characters the person copied most recently, newest first.",
+        "{\"type\":\"object\",\"properties\":{}}",
+        .Read,
+        answerRecent
+    )
+    host.AddIntent(
+        "characters_copy",
+        "Copy a character to the clipboard so the person can paste it, and add it to Recently Used. code copies its Unicode code instead.",
+        "{\"type\":\"object\",\"properties\":{\"character\":{\"type\":\"string\"},\"code\":{\"type\":\"boolean\"}},\"required\":[\"character\"]}",
+        .Undoable,
+        answerCopy
+    )
+}
