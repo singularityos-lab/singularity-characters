@@ -161,11 +161,41 @@ fn ensureDatabase() void {
     DatabaseFromText(data)
 }
 
+/// A code or a spelled character that leads to a record.
+struct indexKey {
+    text String
+    at i32
+    spelled bool
+}
+
+/// Orders the keys as the index keeps them, the ones that win last.
+fn compareKeys(a indexKey, b indexKey) i32 {
+    const order = text.Compare(a.text, b.text)
+    if order != 0 return order
+    if a.spelled != b.spelled {
+        if a.spelled return -1
+        return 1
+    }
+    if a.spelled return b.at - a.at
+    a.at - b.at
+}
+
+/// Fills an index in key order, so that every key goes to its end.
+fn fillIndex(&index col.Map<i32>, $keys col.Vec<indexKey>) void {
+    var sorted = keys
+    sorted.Sort(compareKeys)
+    sorted.Each(fn(place i32, key indexKey) void capture(&index) {
+        discard place
+        index.Set(key.text, key.at)
+    })
+}
+
 /// Replaces the database with the records of a tab separated text.
 fn DatabaseFromText(data String) void {
     var made = newDatabaseState(true)
     var bases = texts.NewList()
     var pending = col.NewVec<i32>()
+    var keys = col.NewVec<indexKey>()
     const size = text.ByteLen(data)
     var start u64 = 0
     while start < size {
@@ -205,9 +235,10 @@ fn DatabaseFromText(data String) void {
         made.all.Push(at)
         if !made.categories.Has(category) { made.categories.Set(category, col.NewVec<i32>()) }
         discard made.categories.Edit(category, fn(&list col.Vec<i32>) void capture(at) { list.Push(at) })
-        made.index.Set(code, at)
-        if !made.index.Has(value) { made.index.Set(value, at) }
+        keys.Push(indexKey { text = text.Copy(code) at = at spelled = false })
+        keys.Push(indexKey { text = $value at = at spelled = true })
     }
+    fillIndex(&made.index, $keys)
     var next = 0
     while next < pending.Len() {
         var variant = 0
