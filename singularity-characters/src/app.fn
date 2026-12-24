@@ -175,7 +175,7 @@ fn main(args [String]) i32 {
     i18n.SetLocale("singularity-characters", i18n.ProgramLocaleDirectory())
     var options = sinty.NewAppOptions("singularity-characters")
     options.Add("recent", "", Tr("Show the recently used characters"), "")
-    match options.Settle(args) {
+    match options.SettleWithoutFiles(args) {
         Some(status): { return status }
         None: {}
     }
