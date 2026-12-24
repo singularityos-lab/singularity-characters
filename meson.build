@@ -154,3 +154,7 @@ if iride.found()
     install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps'
   )
 endif
+
+install_subdir('guide/C',
+  install_dir: get_option('datadir') / 'singularity' / 'help'
+)
