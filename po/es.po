@@ -1,0 +1,192 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: singularity-characters\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, c-format
+msgid "%d character"
+msgid_plural "%d characters"
+msgstr[0] "%d carácter"
+msgstr[1] "%d caracteres"
+
+msgid "Activities"
+msgstr "Actividades"
+
+msgid "Animals & Nature"
+msgstr "Animales y naturaleza"
+
+msgid "Arrows"
+msgstr "Flechas"
+
+msgid "Browse Emoji"
+msgstr "Explorar emojis"
+
+msgid "Browse Symbols"
+msgstr "Explorar símbolos"
+
+msgid "Character"
+msgstr "Carácter"
+
+msgid "Characters"
+msgstr "Caracteres"
+
+msgid "Clear Search"
+msgstr "Borrar búsqueda"
+
+msgid "Close Window"
+msgstr "Cerrar ventana"
+
+#, c-format
+msgid "Copied %s"
+msgstr "Copiado %s"
+
+msgid "Copy"
+msgstr "Copiar"
+
+#, c-format
+msgid "Copy %s"
+msgstr "Copiar %s"
+
+msgid "Copy Character"
+msgstr "Copiar carácter"
+
+msgid "Copy Code"
+msgstr "Copiar código"
+
+msgid "Currency"
+msgstr "Monedas"
+
+msgid "Cyrillic"
+msgstr "Cirílico"
+
+msgid "Double-click a character or press Enter to copy it."
+msgstr "Haz doble clic en un carácter o pulsa Intro para copiarlo."
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Emoji"
+msgstr "Emojis"
+
+msgid "File"
+msgstr "Archivo"
+
+msgid "Find"
+msgstr "Buscar"
+
+msgid "Find a character by name or by a code such as U+263A"
+msgstr "Busca un carácter por nombre o por un código como U+263A"
+
+msgid "Flags"
+msgstr "Banderas"
+
+msgid "Food & Drink"
+msgstr "Comida y bebida"
+
+msgid "Go"
+msgstr "Ir"
+
+msgid "Greek"
+msgstr "Griego"
+
+msgid "Latin"
+msgstr "Latino"
+
+msgid "Letterlike"
+msgstr "Similares a letras"
+
+msgid "Letters"
+msgstr "Letras"
+
+#, c-format
+msgid "Lowercase: %s"
+msgstr "Minúscula: %s"
+
+msgid "Math"
+msgstr "Matemáticas"
+
+msgid "No Characters Found"
+msgstr "No se encontraron caracteres"
+
+msgid "No recent characters"
+msgstr "No hay caracteres recientes"
+
+msgid "Nothing Used Yet"
+msgstr "Aún no se ha usado nada"
+
+msgid "Objects"
+msgstr "Objetos"
+
+msgid "People & Body"
+msgstr "Personas y cuerpo"
+
+msgid "Punctuation"
+msgstr "Puntuación"
+
+msgid "Punctuation, arrows, math and currency signs"
+msgstr "Puntuación, flechas, matemáticas y monedas"
+
+msgid "Quit"
+msgstr "Salir"
+
+msgid "Recent Characters"
+msgstr "Caracteres recientes"
+
+msgid "Recently Used"
+msgstr "Usados recientemente"
+
+msgid "Results"
+msgstr "Resultados"
+
+msgid "Search Characters"
+msgstr "Buscar caracteres"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Shapes & Technical"
+msgstr "Formas y símbolos técnicos"
+
+msgid "Share…"
+msgstr "Compartir…"
+
+msgid "Show in Characters"
+msgstr "Mostrar en Caracteres"
+
+msgid "Show the recently used characters"
+msgstr "Mostrar los caracteres usados recientemente"
+
+msgid "Showing the first 400 matches"
+msgstr "Se muestran los primeros 400 resultados"
+
+msgid "Skin Tones"
+msgstr "Tonos de piel"
+
+msgid "Smileys & Emotion"
+msgstr "Caras y emociones"
+
+msgid "Smileys, people, animals, food and more"
+msgstr "Caras, personas, animales, comida y más"
+
+msgid "Symbols"
+msgstr "Símbolos"
+
+msgid "Toggle Sidebar"
+msgstr "Mostrar u ocultar la barra lateral"
+
+msgid "Travel & Places"
+msgstr "Viajes y lugares"
+
+msgid "Try another word, or type a code such as U+263A."
+msgstr "Prueba otra palabra o escribe un código como U+263A."
+
+#, c-format
+msgid "Uppercase: %s"
+msgstr "Mayúscula: %s"
+
+msgid "View"
+msgstr "Ver"

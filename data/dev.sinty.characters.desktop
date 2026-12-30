@@ -1,6 +1,10 @@
 [Desktop Entry]
 Name=Characters
+Name[es]=Caracteres
+Name[it]=Caratteri
 Comment=Find and copy special characters and emoji
+Comment[es]=Busca y copia caracteres especiales y emojis
+Comment[it]=Trova e copia caratteri speciali ed emoji
 Exec=singularity-characters
 Icon=dev.sinty.characters
 Terminal=false
@@ -8,9 +12,13 @@ Type=Application
 Categories=Utility;
 X-Sinty-FormFactors=desktop;tablet;phone
 Keywords=emoji;character;symbol;unicode;arrow;math;currency;accent;glyph;
+Keywords[es]=emoji;carácter;símbolo;unicode;flecha;matemáticas;moneda;acento;glifo;
+Keywords[it]=emoji;carattere;simbolo;unicode;freccia;matematica;valuta;accento;glifo;
 StartupWMClass=dev.sinty.characters
 Actions=recent;
 
 [Desktop Action recent]
 Name=Recently Used
+Name[es]=Usados recientemente
+Name[it]=Usati di recente
 Exec=singularity-characters --recent
